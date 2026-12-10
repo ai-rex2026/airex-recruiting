@@ -25,6 +25,8 @@ type JobRow = {
   started_at: string | null;
 };
 
+type WorkerClient = NonNullable<Awaited<ReturnType<typeof createWorkerClient>>>;
+
 /**
  * 収集ワーカー（cron から定期実行）。
  * これまで収集ループはブラウザ側で回っていたため、画面を閉じると止まっていた。
@@ -51,17 +53,39 @@ async function handle(req: NextRequest) {
   if (!sb) {
     return NextResponse.json({ error: "worker account not configured" }, { status: 503 });
   }
+
+  // 毎分サインインするので、終わったら必ずこの回のセッションを閉じる。
+  // 閉じないと auth.sessions / auth.refresh_tokens が1分に1件ずつ溜まり続ける。
+  try {
+    return await runWithWorker(sb);
+  } finally {
+    await sb.auth.signOut({ scope: "local" }).catch(() => {});
+  }
+}
+
+async function runWithWorker(sb: WorkerClient) {
   const {
     data: { user },
+    error: userErr,
   } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: "worker sign-in failed" }, { status: 503 });
+  if (!user) {
+    return NextResponse.json(
+      { error: "worker sign-in failed", detail: userErr?.message ?? null },
+      { status: 503 }
+    );
+  }
 
-  const { data: prof } = await sb
+  const { data: prof, error: profErr } = await sb
     .from("profiles")
     .select("id, tenant_id, full_name")
     .eq("id", user.id)
     .maybeSingle();
-  if (!prof) return NextResponse.json({ error: "worker profile not found" }, { status: 503 });
+  if (!prof) {
+    return NextResponse.json(
+      { error: "worker profile not found", detail: profErr?.message ?? null },
+      { status: 503 }
+    );
+  }
   const actor: Actor = { id: prof.id, tenant_id: prof.tenant_id, full_name: prof.full_name ?? "" };
 
   const startedAt = Date.now();
