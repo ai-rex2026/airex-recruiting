@@ -31,7 +31,33 @@ const NAV_SECTIONS: { label?: string; items: NavItem[] }[] = [
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, profile } = await getSessionProfile();
-  if (!user || !profile) redirect("/login");
+  if (!user) redirect("/login");
+
+  // ログインはできているのにプロフィールが読めない場合（DB側でトークンが拒否された等）。
+  // ここで /login に戻すと middleware がログイン済みとして /start に戻し、無限ループになる。
+  if (!profile) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4">
+        <div className="w-full max-w-md space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-sm shadow-sm">
+          <p className="font-bold text-[#1B2A4A]">アカウント情報を読み込めませんでした</p>
+          <p className="text-xs text-slate-600">
+            一時的な問題の可能性があります。少し待ってから再読み込みしてください。
+            続く場合は一度ログアウトしてから、もう一度ログインしてください。
+          </p>
+          <div className="flex items-center gap-4">
+            <a href="" className="text-xs text-sky-700 underline">
+              再読み込み
+            </a>
+            <form action={signOut}>
+              <SubmitButton variant="small" pendingLabel="…">
+                ログアウト
+              </SubmitButton>
+            </form>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="flex min-h-screen">
