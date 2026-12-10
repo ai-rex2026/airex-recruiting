@@ -45,12 +45,14 @@ async function handle(req: NextRequest) {
   }
 
   if (!hasAnthropic()) {
+    console.error("[cron] ANTHROPIC_API_KEY not configured");
     return NextResponse.json({ error: "ANTHROPIC_API_KEY not configured" }, { status: 503 });
   }
 
   // ワーカー専用アカウントでサインインする（RLS はそのアカウントのテナントに閉じる）
   const sb = await createWorkerClient();
   if (!sb) {
+    console.error("[cron] worker account not configured or sign-in failed");
     return NextResponse.json({ error: "worker account not configured" }, { status: 503 });
   }
 
@@ -69,6 +71,7 @@ async function runWithWorker(sb: WorkerClient) {
     error: userErr,
   } = await sb.auth.getUser();
   if (!user) {
+    console.error("[auth] worker getUser failed:", userErr?.status, userErr?.code, userErr?.message);
     return NextResponse.json(
       { error: "worker sign-in failed", detail: userErr?.message ?? null },
       { status: 503 }
@@ -81,6 +84,7 @@ async function runWithWorker(sb: WorkerClient) {
     .eq("id", user.id)
     .maybeSingle();
   if (!prof) {
+    console.error("[auth] worker profile not found:", profErr?.code, profErr?.message);
     return NextResponse.json(
       { error: "worker profile not found", detail: profErr?.message ?? null },
       { status: 503 }
