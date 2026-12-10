@@ -34,7 +34,10 @@ export async function createWorkerClient() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) return null;
+  if (error) {
+    console.error("[auth] worker signIn failed:", error.status, error.code, error.message);
+    return null;
+  }
   return sb;
 }
 
@@ -49,14 +52,33 @@ export type Profile = {
 
 export async function getSessionProfile() {
   const sb = await createClient();
+  const cookieStore = await cookies();
+  const authCookies = cookieStore
+    .getAll()
+    .filter((c) => c.name.startsWith("sb-"))
+    .map((c) => `${c.name}(${c.value.length})`);
   const {
     data: { user },
+    error: userErr,
   } = await sb.auth.getUser();
-  if (!user) return { sb, user: null, profile: null as Profile | null };
-  const { data: profile } = await sb
+  if (!user) {
+    console.error(
+      "[auth] layout getUser returned no user:",
+      userErr?.status,
+      userErr?.code,
+      userErr?.message,
+      "cookies:",
+      authCookies.join(",") || "(none)"
+    );
+    return { sb, user: null, profile: null as Profile | null };
+  }
+  const { data: profile, error: profErr } = await sb
     .from("profiles")
     .select("*")
     .eq("id", user.id)
     .maybeSingle();
+  if (!profile) {
+    console.error("[auth] layout profile missing for", user.id, profErr?.code, profErr?.message);
+  }
   return { sb, user, profile: (profile ?? null) as Profile | null };
 }
