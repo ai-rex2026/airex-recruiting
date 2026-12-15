@@ -30,6 +30,28 @@ async function ctx() {
   return { sb, user: user!, profile: profile! };
 }
 
+/** Anthropic API のエラーを、画面に出せる日本語の一文にする */
+function describeAiError(e: unknown): string {
+  const err = e as { status?: number; message?: string; error?: { error?: { type?: string; message?: string } } };
+  const status = err?.status;
+  const apiMsg = err?.error?.error?.message || err?.message || "不明なエラー";
+  const hint =
+    status === 401
+      ? "APIキーが無効です（Vercel の ANTHROPIC_API_KEY を確認してください）。"
+      : status === 403
+      ? "APIキーにこの操作の権限がありません。"
+      : status === 404
+      ? "指定のAIモデルが見つかりません（モデル名が古い可能性があります）。"
+      : status === 429
+      ? "利用上限に達しています（レート制限）。少し待って再実行してください。"
+      : status === 400 && /credit|balance|billing/i.test(apiMsg)
+      ? "Anthropic のクレジット残高が不足しています。"
+      : status === 529 || status === 503
+      ? "AI側が混雑しています。少し待って再実行してください。"
+      : "";
+  return `AIの呼び出しに失敗しました${status ? `（HTTP ${status}）` : ""}。${hint} 詳細: ${apiMsg}`;
+}
+
 /* ============ 案件情報の更新（案件詳細ハブの「案件情報・KW」タブ） ============ */
 
 export async function updateCampaignInfo(formData: FormData) {
@@ -199,23 +221,29 @@ export async function proposeCampaignFromInput(formData: FormData): Promise<Prop
     .filter(Boolean)
     .join("\n\n");
 
-  const out = await askJson<CampaignDraft>(
-    `あなたは日本のアフィリエイト広告代理店のプランナーです。商材情報から、広告リクルーティング（ランキング/比較メディアへの掲載打診）用の案件ドラフトを作ります。
+  let out: CampaignDraft | null;
+  try {
+    out = await askJson<CampaignDraft>(
+      `あなたは日本のアフィリエイト広告代理店のプランナーです。商材情報から、広告リクルーティング（ランキング/比較メディアへの掲載打診）用の案件ドラフトを作ります。
 - client_name: 運営会社名（分からなければ商材名から推定。不明なら空文字）
 - campaign_name: 「〇〇（商材名） 掲載獲得」のような簡潔な案件名
 - product_name: 商材・サービス名
 - selling_points: 訴求ポイント・信用点（箇条書きを「／」区切りの1行に）
 - conversion_point: 想定される成果地点（例: 無料相談申込、資料請求、購入。読み取れなければ妥当な推定）
 - keywords: 見込み客が検索しそうな日本語キーワードを15〜25個。検索結果に「ランキング／比較／おすすめ」記事が並びやすい語を優先し、「〇〇 おすすめ」「〇〇 比較」「〇〇 ランキング」型を必ず含める。priority は 1（最優先）〜3。`,
-    `以下の商材について案件ドラフトを作成してください。
+      `以下の商材について案件ドラフトを作成してください。
 
 ${material}
 
 出力形式（STRICT JSON のみ）:
 {"client_name":"...","campaign_name":"...","product_name":"...","selling_points":"...","conversion_point":"...","keywords":[{"keyword":"...","priority":1}]}`,
-    // この時点では案件がまだ無いので案件には紐づかない（テナント合計には入る）
-    { meter: meterTo(sb, { tenantId: profile.tenant_id, kind: "campaign_draft" }) }
-  );
+      // この時点では案件がまだ無いので案件には紐づかない（テナント合計には入る）
+      { meter: meterTo(sb, { tenantId: profile.tenant_id, kind: "campaign_draft" }) }
+    );
+  } catch (e) {
+    console.error("[ai] proposeCampaignFromInput failed:", e);
+    return { ok: false, error: describeAiError(e) };
+  }
 
   if (!out || !out.product_name || !Array.isArray(out.keywords)) {
     return { ok: false, error: "AIの分析結果を解析できませんでした。もう一度お試しください。" };
@@ -240,12 +268,17 @@ ${material}
 
   // 提案の時点で検索ボリュームを見せて、どのKWを収集対象にするかを選べるようにする
   if (hasDataForSeo()) {
-    const vol = await fetchSearchVolume(draft.keywords.map((k) => k.keyword));
-    if (vol.ok) {
-      const byKw = new Map(vol.volumes.map((v) => [v.keyword.toLowerCase(), v.search_volume]));
-      draft.keywords = draft.keywords
-        .map((k) => ({ ...k, search_volume: byKw.get(k.keyword.toLowerCase()) ?? null }))
-        .sort((a, b) => (b.search_volume ?? -1) - (a.search_volume ?? -1));
+    try {
+      const vol = await fetchSearchVolume(draft.keywords.map((k) => k.keyword));
+      if (vol.ok) {
+        const byKw = new Map(vol.volumes.map((v) => [v.keyword.toLowerCase(), v.search_volume]));
+        draft.keywords = draft.keywords
+          .map((k) => ({ ...k, search_volume: byKw.get(k.keyword.toLowerCase()) ?? null }))
+          .sort((a, b) => (b.search_volume ?? -1) - (a.search_volume ?? -1));
+      }
+    } catch (e) {
+      // ボリュームは補助情報。取れなくても提案は返す
+      console.error("[dataforseo] search volume failed:", e);
     }
   }
 
