@@ -7,9 +7,13 @@
 
 /** 100万トークンあたりの単価（USD） */
 const PRICES: Record<string, { in: number; out: number }> = {
+  "claude-opus-5-5": { in: 4, out: 20 },
+  "claude-sonnet-5-5": { in: 2, out: 10 },
+  // Haiku 5.5 はプロンプト10万トークン以下の単価（このアプリの入力は最大でも数万文字）
+  "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "claude-opus-5": { in: 5, out: 25 },
   "claude-opus-4-8": { in: 5, out: 25 },
-  "claude-sonnet-5": { in: 3, out: 15 },
+  "claude-sonnet-5": { in: 2, out: 10 },
   "claude-sonnet-4-6": { in: 3, out: 15 },
   "claude-sonnet-4-5": { in: 3, out: 15 },
   "claude-haiku-4-5": { in: 1, out: 5 },
