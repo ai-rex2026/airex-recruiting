@@ -30,25 +30,63 @@ const head =
  */
 export default async function BoardView({ campaignId }: { campaignId: string }) {
   const { sb } = await getSessionProfile();
-  const [{ grouped, keywords, total }, brief] = await Promise.all([
+  const data = await loadBoard(sb, campaignId);
+  return <BoardContent campaignId={campaignId} data={data} />;
+}
+
+export type BoardBundle = {
+  board: Awaited<ReturnType<typeof buildBoardData>>;
+  brief: CampaignBrief | null;
+};
+
+export async function loadBoard(
+  sb: Parameters<typeof buildBoardData>[0],
+  campaignId: string
+): Promise<BoardBundle> {
+  const [board, brief] = await Promise.all([
     buildBoardData(sb, campaignId),
     loadCampaignBrief(sb, campaignId),
   ]);
+  return { board, brief };
+}
+
+/**
+ * 表示だけの本体。share を渡すと共有リンク用の読み取り専用表示になる
+ * （再抽出・再収集・編集への導線を出さず、ダウンロードは共有トークンで通す）。
+ */
+export function BoardContent({
+  campaignId,
+  data,
+  share,
+}: {
+  campaignId: string;
+  data: BoardBundle;
+  share?: string;
+}) {
+  const { grouped, keywords, total } = data.board;
+  const brief = data.brief;
+  const readOnly = !!share;
 
   if (!keywords.length && !total) {
     return (
       <Empty>
         この案件にはまだキーワードも収集結果もありません。
-        <Link href={`/campaigns/${campaignId}?tab=collect`} className="ml-1 underline">
-          収集状況
-        </Link>
-        から始めてください。
+        {!readOnly && (
+          <>
+            <Link href={`/campaigns/${campaignId}?tab=collect`} className="ml-1 underline">
+              収集状況
+            </Link>
+            から始めてください。
+          </>
+        )}
       </Empty>
     );
   }
 
   const placedCount = grouped.flatMap((g) => g.rows).filter((r) => r.listed).length;
-  const exportBase = `/api/export/board?campaign=${campaignId}`;
+  const exportBase = `/api/export/board?campaign=${campaignId}${
+    share ? `&share=${encodeURIComponent(share)}` : ""
+  }`;
 
   return (
     <Card
@@ -62,13 +100,15 @@ export default async function BoardView({ campaignId }: { campaignId: string }) 
           <a href={`${exportBase}&format=csv`} className={btnSmall}>
             CSV
           </a>
-          <Link href={`/campaigns/${campaignId}?tab=collect`} className={btnSmall}>
-            再収集
-          </Link>
+          {!readOnly && (
+            <Link href={`/campaigns/${campaignId}?tab=collect`} className={btnSmall}>
+              再収集
+            </Link>
+          )}
         </div>
       }
     >
-      {brief && <BriefPanel brief={brief} campaignId={campaignId} />}
+      {brief && <BriefPanel brief={brief} campaignId={campaignId} readOnly={readOnly} />}
 
       {/* KWごとの取得状況と掲載枠の再抽出 */}
       <div className="mb-4 flex flex-wrap gap-1.5">
@@ -97,7 +137,7 @@ export default async function BoardView({ campaignId }: { campaignId: string }) 
                 {SOURCE_LABEL[k.source] ?? k.source}
               </span>
             )}
-            {k.snapshotId && <EnrichButton snapshotId={k.snapshotId} />}
+            {!readOnly && k.snapshotId && <EnrichButton snapshotId={k.snapshotId} />}
           </span>
         ))}
       </div>
@@ -114,10 +154,14 @@ export default async function BoardView({ campaignId }: { campaignId: string }) 
       {total === 0 ? (
         <Empty>
           収集結果がまだありません。
-          <Link href={`/campaigns/${campaignId}?tab=collect`} className="ml-1 underline">
-            収集状況
-          </Link>
-          から収集してください。
+          {!readOnly && (
+            <>
+              <Link href={`/campaigns/${campaignId}?tab=collect`} className="ml-1 underline">
+                収集状況
+              </Link>
+              から収集してください。
+            </>
+          )}
         </Empty>
       ) : (
         <div className="space-y-6">
@@ -131,7 +175,7 @@ export default async function BoardView({ campaignId }: { campaignId: string }) 
               {g.rows.length === 0 ? (
                 <Empty>該当なし。</Empty>
               ) : (
-                <BoardTable rows={g.rows} />
+                <BoardTable rows={g.rows} readOnly={readOnly} />
               )}
             </section>
           ))}
@@ -152,7 +196,15 @@ export default async function BoardView({ campaignId }: { campaignId: string }) 
  * 案件カルテ。エクセル1枚目の表の上に出るヘッダーブロックと同じ内容を画面にも置く。
  * 本文は長くなるので details で畳んでおく。
  */
-function BriefPanel({ brief, campaignId }: { brief: CampaignBrief; campaignId: string }) {
+function BriefPanel({
+  brief,
+  campaignId,
+  readOnly,
+}: {
+  brief: CampaignBrief;
+  campaignId: string;
+  readOnly?: boolean;
+}) {
   const fields: { label: string; value: string; link?: boolean }[] = [
     { label: "案件名", value: [brief.name, brief.clientName && `（${brief.clientName}）`].filter(Boolean).join("") },
     { label: "ジャンル", value: brief.genre || brief.productName },
@@ -170,9 +222,11 @@ function BriefPanel({ brief, campaignId }: { brief: CampaignBrief; campaignId: s
         <h3 className="text-xs font-bold text-[#1B2A4A]">案件カルテ</h3>
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-slate-600">{brief.summaryText}</span>
-          <Link href={`/campaigns/${campaignId}?tab=info`} className={btnSmall}>
-            編集
-          </Link>
+          {!readOnly && (
+            <Link href={`/campaigns/${campaignId}?tab=info`} className={btnSmall}>
+              編集
+            </Link>
+          )}
         </div>
       </div>
 
@@ -221,7 +275,7 @@ const colPx = (w: number) => Math.round(w * 7.5) + 16;
 const TABLE_PX = EXCEL_COLUMNS.reduce((a, c) => a + colPx(c.width), 0);
 
 /** エクセルと同じ列並びの表。ヘッダー固定＋No.列を左固定して横スクロールでも位置を見失わないようにする */
-function BoardTable({ rows }: { rows: BoardRow[] }) {
+function BoardTable({ rows, readOnly }: { rows: BoardRow[]; readOnly?: boolean }) {
   return (
     <div className="max-h-[60vh] overflow-auto rounded-lg border border-slate-200">
       <table
@@ -284,7 +338,9 @@ function BoardTable({ rows }: { rows: BoardRow[] }) {
                   )}
                 </td>
                 <td className={`${cell} ${top}`}>
-                  {r.mediaId ? (
+                  {r.mediaId && readOnly ? (
+                    <span className="font-medium text-slate-800">{r.mediaName}</span>
+                  ) : r.mediaId ? (
                     <Link
                       href={`/media/${r.mediaId}`}
                       className="font-medium text-slate-800 hover:underline"

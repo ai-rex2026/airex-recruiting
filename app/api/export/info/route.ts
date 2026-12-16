@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getSessionProfile } from "@/lib/supabase/server";
+import { exportClient, type ShareSb } from "@/lib/share";
 import { buildXlsx, buildCsv, XS, type XlsxCell, type XlsxSheet } from "@/lib/xlsx";
 
 export const dynamic = "force-dynamic";
@@ -18,11 +18,20 @@ const fmtDate = (s: string | null | undefined) =>
  * CSV はシートを持てないので、同じ3つを空行で区切って続けて出す。
  */
 export async function GET(req: NextRequest) {
-  const { sb, user } = await getSessionProfile();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
   const campaignId = req.nextUrl.searchParams.get("campaign") ?? "";
   if (!campaignId) return NextResponse.json({ error: "campaign is required" }, { status: 400 });
+
+  // ログイン中の人、または同じ案件の共有リンク（?share=）を持つ人だけ
+  const client = await exportClient(req.nextUrl.searchParams.get("share"), campaignId);
+  if (!client) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  try {
+    return await handle(req, client.sb, campaignId);
+  } finally {
+    await client.close();
+  }
+}
+
+async function handle(req: NextRequest, sb: ShareSb, campaignId: string) {
   const format = req.nextUrl.searchParams.get("format") === "csv" ? "csv" : "xlsx";
 
   // RLS 越しに読むので、他テナントの案件を指定しても取得できない

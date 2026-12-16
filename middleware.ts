@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // /api/cron と /api/worker はルート側でトークン認証するため、ここでは素通しする
-const PUBLIC_PATHS = ["/login", "/api/health", "/api/worker", "/api/cron"];
+// /share は署名付きトークンで、/api/export はルート側でログインか共有トークンを確かめる
+const PUBLIC_PATHS = ["/login", "/api/health", "/api/worker", "/api/cron", "/share/", "/api/export/"];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
