@@ -145,9 +145,15 @@ export function BoardContent({
       {keywords.some((k) => k.source && !isGoogleSource(k.source)) && (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
           <span className="font-semibold">この表の「順位」はGoogleの検索順位ではありません。</span>{" "}
-          Googleの資格情報（DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD）が未設定のため、一部のKWはClaudeの
-          Web検索で収集しています。検索エンジンが違うため、実際のGoogleとは上位に出るサイト自体が変わります。
-          資格情報を設定して再収集すると、Googleの結果に置き換わります。
+          {readOnly ? (
+            <>一部のKWはGoogle以外の検索で集めています。実際のGoogleとは上位に出るサイトが変わることがあります。</>
+          ) : (
+            <>
+              Googleの資格情報（DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD）が未設定のため、一部のKWはClaudeの
+              Web検索で収集しています。検索エンジンが違うため、実際のGoogleとは上位に出るサイト自体が変わります。
+              資格情報を設定して再収集すると、Googleの結果に置き換わります。
+            </>
+          )}
         </div>
       )}
 
