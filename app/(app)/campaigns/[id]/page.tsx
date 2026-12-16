@@ -306,7 +306,21 @@ export default async function CampaignDetail({
 
       {tab === "info" && (
         <div className="space-y-6">
-          <Card title="案件情報" desc="変更は文面生成・報告書に反映されます">
+          <Card
+            title="案件情報"
+            desc="変更は文面生成・報告書に反映されます"
+            action={
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                <span className="text-[11px] text-slate-400">案件情報・KWを書き出す</span>
+                <a href={`/api/export/info?campaign=${id}&format=xlsx`} className={btnSmall}>
+                  Excel（.xlsx）
+                </a>
+                <a href={`/api/export/info?campaign=${id}&format=csv`} className={btnSmall}>
+                  CSV
+                </a>
+              </div>
+            }
+          >
             <form action={updateCampaignInfo} className="grid gap-4 md:grid-cols-2">
               <input type="hidden" name="id" value={id} />
               <div>
